@@ -136,19 +136,12 @@ struct MessagesView: View {
                         .accessibilityLabel("Pickle")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    HStack(spacing: 16) {
-                        Button {
-                            // camera action (optional)
-                        } label: {
-                            Image(systemName: "camera")
-                                .font(.system(size: 18, weight: .semibold))
-                        }
-                        Button {
-                            // compose/new message
-                        } label: {
-                            Image(systemName: "square.and.pencil")
-                                .font(.system(size: 18, weight: .semibold))
-                        }
+                    // Removed camera button; keep only compose/new message
+                    Button {
+                        // compose/new message
+                    } label: {
+                        Image(systemName: "square.and.pencil")
+                            .font(.system(size: 18, weight: .semibold))
                     }
                 }
             }

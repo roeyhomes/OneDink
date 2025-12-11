@@ -599,6 +599,98 @@ private struct CreateListingSheet: View {
     }
 }
 
+// MARK: - Seller Profile (new)
+
+private struct SellerProfileView: View {
+    // Placeholder seller metrics
+    @State private var username: String = "alexjohnson"
+    @State private var rating: Double = 4.9
+    @State private var sales: Int = 128
+    @State private var activeListings: Int = 6
+    @State private var about: String = "Fast shipper • Verified seller • Pickle gear enthusiast"
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                // Header
+                HStack(spacing: 12) {
+                    Circle()
+                        .fill(LinearGradient(colors: [.green, .teal], startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .frame(width: 64, height: 64)
+                        .overlay(
+                            Text(String(username.prefix(1)).uppercased())
+                                .font(.title2).bold()
+                                .foregroundColor(.white)
+                        )
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(username)
+                            .font(.headline)
+                        HStack(spacing: 10) {
+                            Label(String(format: "%.1f", rating), systemImage: "star.fill")
+                                .foregroundColor(.yellow)
+                            Label("\(sales) sales", systemImage: "bag.fill")
+                            Label("\(activeListings) active", systemImage: "doc.on.doc")
+                        }
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    }
+                    Spacer()
+                }
+                .padding(.horizontal)
+
+                // About
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("About")
+                        .font(.headline)
+                    Text(about)
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                }
+                .padding()
+                .background(RoundedRectangle(cornerRadius: 12).fill(Color(.secondarySystemBackground)))
+                .padding(.horizontal)
+
+                // Quick actions
+                HStack(spacing: 12) {
+                    Button {
+                        // New listing flow (reuse CreateListingSheet in parent if desired)
+                    } label: {
+                        Label("Create Listing", systemImage: "plus.circle.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+
+                    Button {
+                        // Open payouts/settings
+                    } label: {
+                        Label("Payouts", systemImage: "creditcard.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                }
+                .padding(.horizontal)
+
+                // Tips
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Tips")
+                        .font(.headline)
+                    Text("• Add clear photos and detailed descriptions.\n• Respond quickly to offers.\n• Ship within 2 days after sale.")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                }
+                .padding()
+                .background(RoundedRectangle(cornerRadius: 12).fill(Color(.secondarySystemBackground)))
+                .padding(.horizontal)
+
+                Spacer(minLength: 12)
+            }
+            .padding(.top, 12)
+        }
+        .navigationTitle("Seller Profile")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
 // MARK: - Main View
 
 struct DinkMarketplaceView: View {
@@ -628,8 +720,14 @@ struct DinkMarketplaceView: View {
     // Sell
     @State private var showCreate: Bool = false
 
-    // Saved-only toggle
-    @State private var savedOnly: Bool = false
+    // New: typed navigation for Saved and Liked lists and seller profile
+    enum Route: Hashable {
+        case saved
+        case liked
+        case item(Item.ID)
+        case sellerProfile
+    }
+    @State private var path: [Route] = []
 
     private let brandDarkGreen = Color(red: 0/255, green: 100/255, blue: 60/255)
 
@@ -644,14 +742,9 @@ struct DinkMarketplaceView: View {
         Array(Set(items.map { $0.colorName })).sorted()
     }
 
-    // Filtered + sorted
+    // Filtered + sorted (no savedOnly)
     private var filteredAndSortedItems: [Item] {
         var list = items
-
-        // Saved only
-        if savedOnly {
-            list = list.filter { $0.saved }
-        }
 
         // Category (from chips or filters)
         if let cat = selectedCategory ?? filters.selectedCategory {
@@ -708,10 +801,10 @@ struct DinkMarketplaceView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 VStack(spacing: 12) {
-                    // Search + Filters + Sell
+                    // Search + Filters (Add Listing moved to toolbar)
                     HStack(spacing: 8) {
                         HStack(spacing: 8) {
                             Image(systemName: "magnifyingglass")
@@ -744,17 +837,6 @@ struct DinkMarketplaceView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Filters")
-
-                        Button {
-                            showCreate = true
-                        } label: {
-                            Image(systemName: "plus.circle.fill")
-                                .font(.system(size: 20, weight: .bold))
-                                .padding(10)
-                                .background(RoundedRectangle(cornerRadius: 12).fill(Color(.systemGray6)))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Sell")
                     }
                     .padding(.horizontal)
 
@@ -779,15 +861,40 @@ struct DinkMarketplaceView: View {
                         }
                     }
 
-                    // Category chips + Saved only chip
+                    // Category chips + Saved / Liked buttons
                     HStack(spacing: 8) {
                         CategoryChips(categories: Category.allCases, selected: $selectedCategory)
-                        Toggle(isOn: $savedOnly) {
-                            Text("Saved only")
-                                .font(.caption).bold()
+
+                        Button {
+                            path.append(.saved)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "bookmark.fill")
+                                Text("Saved")
+                                    .font(.caption).bold()
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                            .background(RoundedRectangle(cornerRadius: 12).fill(Color(.systemGray6)))
                         }
-                        .toggleStyle(.switch)
-                        .frame(width: 140)
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Saved items")
+
+                        Button {
+                            path.append(.liked)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "heart.fill")
+                                    .foregroundColor(.red)
+                                Text("Liked")
+                                    .font(.caption).bold()
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                            .background(RoundedRectangle(cornerRadius: 12).fill(Color(.systemGray6)))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Liked items")
                     }
                     .padding(.horizontal)
 
@@ -824,7 +931,7 @@ struct DinkMarketplaceView: View {
                     LazyVGrid(columns: gridColumns, spacing: 12) {
                         ForEach(filteredAndSortedItems) { item in
                             if let idx = items.firstIndex(of: item) {
-                                NavigationLink(value: item.id) {
+                                NavigationLink(value: Route.item(item.id)) {
                                     ItemCard(item: $items[idx], onShare: {
                                         shareItems = [item.title, URL(string: "https://example.com/item/\(item.id.uuidString)")!]
                                         showShare = true
@@ -848,28 +955,29 @@ struct DinkMarketplaceView: View {
                         .foregroundColor(brandDarkGreen)
                         .accessibilityLabel("Pickle")
                 }
+                // Left/top: Add Listing button (moved here)
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
-                        showLauncher = true
+                        showCreate = true
                     } label: {
-                        Image(systemName: "square.grid.2x2")
-                            .font(.system(size: 18, weight: .semibold))
+                        Image(systemName: "plus.circle.fill")
+                            .font(.system(size: 20, weight: .bold))
                     }
-                    .accessibilityLabel("Explore Pages")
+                    .accessibilityLabel("Add Listing")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        showMessages = true
+                        path.append(.sellerProfile)
                     } label: {
-                        Image(systemName: "paperplane")
+                        Image(systemName: "storefront.fill")
                             .font(.system(size: 18, weight: .semibold))
                     }
-                    .accessibilityLabel("Messages")
+                    .accessibilityLabel("Seller Profile")
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
             .navigationTitle("Marketplace")
-            .sheet(isPresented: $showFilters, onDismiss: persistFilters) {
+            .sheet(isPresented: $showFilters) {
                 FiltersSheet(filters: $filters,
                              availableBrands: allBrands,
                              availableSizes: allSizes,
@@ -888,15 +996,31 @@ struct DinkMarketplaceView: View {
             .navigationDestination(isPresented: $showMessages) {
                 MessagesView()
             }
-            .navigationDestination(for: Item.ID.self) { id in
-                if let idx = items.firstIndex(where: { $0.id == id }) {
-                    ItemDetailView(item: $items[idx], onShare: {
-                        let itm = items[idx]
-                        shareItems = [itm.title, URL(string: "https://example.com/item/\(itm.id.uuidString)")!]
+            // Typed destinations
+            .navigationDestination(for: Route.self) { route in
+                switch route {
+                case .saved:
+                    SavedItemsView(items: $items) { id in
+                        shareItems = [sharePayload(for: id).0, sharePayload(for: id).1]
                         showShare = true
-                    })
-                } else {
-                    Text("Item not found")
+                    }
+                case .liked:
+                    LikedItemsView(items: $items) { id in
+                        shareItems = [sharePayload(for: id).0, sharePayload(for: id).1]
+                        showShare = true
+                    }
+                case .item(let id):
+                    if let idx = items.firstIndex(where: { $0.id == id }) {
+                        ItemDetailView(item: $items[idx], onShare: {
+                            let itm = items[idx]
+                            shareItems = [itm.title, URL(string: "https://example.com/item/\(itm.id.uuidString)")!]
+                            showShare = true
+                        })
+                    } else {
+                        Text("Item not found")
+                    }
+                case .sellerProfile:
+                    SellerProfileView()
                 }
             }
             .sheet(isPresented: $showShare) {
@@ -908,6 +1032,73 @@ struct DinkMarketplaceView: View {
             }
             .onChange(of: recentSearches) { _ in persistRecentSearches() }
             .onChange(of: filters) { _ in persistFilters() }
+        }
+    }
+
+    // MARK: - Saved / Liked destinations
+
+    private struct SavedItemsView: View {
+        @Binding var items: [Item]
+        var onShare: (Item.ID) -> Void
+
+        var body: some View {
+            List {
+                let savedItems = items.enumerated().filter { $0.element.saved }
+                if savedItems.isEmpty {
+                    Text("No saved items yet.")
+                        .foregroundColor(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                } else {
+                    ForEach(savedItems, id: \.element.id) { idx, _ in
+                        ItemRow(index: idx, items: $items, onShare: onShare)
+                    }
+                }
+            }
+            .listStyle(.plain)
+            .navigationTitle("Saved")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    private struct LikedItemsView: View {
+        @Binding var items: [Item]
+        var onShare: (Item.ID) -> Void
+
+        var body: some View {
+            List {
+                let likedItems = items.enumerated().filter { $0.element.liked }
+                if likedItems.isEmpty {
+                    Text("No liked items yet.")
+                        .foregroundColor(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                } else {
+                    ForEach(likedItems, id: \.element.id) { idx, _ in
+                        ItemRow(index: idx, items: $items, onShare: onShare)
+                    }
+                }
+            }
+            .listStyle(.plain)
+            .navigationTitle("Liked")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    private struct ItemRow: View {
+        let index: Int
+        @Binding var items: [Item]
+        var onShare: (Item.ID) -> Void
+
+        var body: some View {
+            let binding = Binding<Item>(
+                get: { items[index] },
+                set: { items[index] = $0 }
+            )
+            NavigationLink(value: Route.item(items[index].id)) {
+                ItemCard(item: binding, onShare: {
+                    onShare(items[index].id)
+                })
+            }
+            .buttonStyle(.plain)
         }
     }
 
@@ -956,6 +1147,14 @@ struct DinkMarketplaceView: View {
            let str = String(data: data, encoding: .utf8) {
             filtersData = str
         }
+    }
+
+    // MARK: - Helpers
+
+    private func sharePayload(for id: Item.ID) -> (String, URL) {
+        let title = items.first(where: { $0.id == id })?.title ?? "Listing"
+        let url = URL(string: "https://example.com/item/\(id.uuidString)")!
+        return (title, url)
     }
 }
 

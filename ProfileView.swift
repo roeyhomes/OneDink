@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 
 // Keep existing models where helpful, and add a simple Post model for the grid
 struct ProfilePost: Identifiable, Hashable {
@@ -45,6 +46,25 @@ struct MediaItem: Identifiable, Hashable {
     ]
 }
 
+// New: Handedness + Height types
+enum Handedness: String, CaseIterable, Identifiable, Codable {
+    case left = "Left"
+    case right = "Right"
+
+    var id: String { rawValue }
+    var emoji: String { self == .left ? "👈" : "👉" }
+}
+
+struct Height: Equatable, Codable {
+    var feet: Int
+    var inches: Int
+
+    var formatted: String {
+        "\(feet)'\(inches)\""
+    }
+}
+
+// Extended profile model with handedness, height, and avatar
 struct PlayerProfile {
     var username: String
     var verified: Bool
@@ -54,6 +74,12 @@ struct PlayerProfile {
     var following: Int
     var postsCount: Int
 
+    var handedness: Handedness
+    var height: Height
+
+    // New: avatar image (optional)
+    var avatarImage: UIImage? = nil
+
     static let sample = PlayerProfile(
         username: "alexjohnson",
         verified: true,
@@ -61,19 +87,33 @@ struct PlayerProfile {
         duprSingles: "5.8",
         followers: 12400,
         following: 312,
-        postsCount: 86
+        postsCount: 86,
+        handedness: .right,
+        height: Height(feet: 5, inches: 10),
+        avatarImage: nil
     )
 }
 
 struct ProfileView: View {
+    // Pull joined tournaments from the same store used by GroupsView
+    @EnvironmentObject private var tournaments: TournamentsStore
+    // Access the feed to add posts
+    @EnvironmentObject private var feed: FeedStore
+
     @State private var section: ProfileSection = .posts
     @State private var showLauncher = false
     @State private var showMessages = false
 
     @State private var profile = PlayerProfile.sample
     @State private var posts: [ProfilePost] = ProfilePost.sample
+    // Keep local sample for fallback if no joined tournaments exist
     @State private var matches: [ProResult] = ProResult.sample
     @State private var media: [MediaItem] = MediaItem.sample
+
+    // Simple composer state
+    @State private var showComposer = false
+    @State private var draftCaption: String = ""
+    @State private var draftColor: Color = .green
 
     // Lightweight user model for Followers/Following lists
     struct LocalUser: Identifiable, Hashable {
@@ -130,9 +170,8 @@ struct ProfileView: View {
             ScrollView {
                 VStack(spacing: 12) {
                     header
-                        .padding(.top, 12) // Added a little more space below the toolbar/launcher
+                        .padding(.top, 12)
 
-                    // Full-width segment bar (Instagram-like)
                     FullWidthSegmentBar(selection: $section)
                         .padding(.top, 4)
 
@@ -182,7 +221,6 @@ struct ProfileView: View {
             .navigationDestination(isPresented: $showMessages) {
                 MessagesView()
             }
-            // iOS 16-friendly typed destination router
             .navigationDestination(for: ProfileRoute.self) { route in
                 switch route {
                 case .edit:
@@ -194,26 +232,18 @@ struct ProfileView: View {
                 case .media(let item):
                     MediaItemDetailView(item: item)
                 case .followers:
-                    FollowersFollowingListView(
-                        mode: .followers,
-                        users: sampleFollowers
-                    )
-                    .navigationTitle("Followers")
-                    .navigationBarTitleDisplayMode(.inline)
+                    FollowersFollowingListView(mode: .followers, users: sampleFollowers)
+                        .navigationTitle("Followers")
+                        .navigationBarTitleDisplayMode(.inline)
                 case .following:
-                    FollowersFollowingListView(
-                        mode: .following,
-                        users: sampleFollowing
-                    )
-                    .navigationTitle("Following")
-                    .navigationBarTitleDisplayMode(.inline)
+                    FollowersFollowingListView(mode: .following, users: sampleFollowing)
+                        .navigationTitle("Following")
+                        .navigationBarTitleDisplayMode(.inline)
                 }
             }
-            // System share sheet (invoked from QuickShareSheet)
             .sheet(isPresented: $showShare) {
                 ShareSheet(activityItems: shareItems)
             }
-            // Custom Instagram-like share sheet for profile
             .sheet(isPresented: $showProfileShareSheet) {
                 ProfileShareSheet(
                     username: profile.username,
@@ -225,7 +255,6 @@ struct ProfileView: View {
                         #endif
                     },
                     onShareSystem: {
-                        // Close the profile share sheet and then show QuickShare as a separate sheet
                         showProfileShareSheet = false
                         DispatchQueue.main.async {
                             showQuickShareSheet = true
@@ -239,7 +268,6 @@ struct ProfileView: View {
                 .presentationDetents([.medium])
                 .presentationDragIndicator(.visible)
             }
-            // Present the quick share pre-sheet FROM ROOT, not nested.
             .sheet(isPresented: $showQuickShareSheet) {
                 QuickShareSheet(
                     title: "@\(profile.username)",
@@ -275,6 +303,34 @@ struct ProfileView: View {
                 .presentationDetents([.medium])
                 .presentationDragIndicator(.visible)
             }
+            // Simple composer sheet for adding a feed post
+            .sheet(isPresented: $showComposer) {
+                NavigationStack {
+                    Form {
+                        Section("Caption") {
+                            TextField("Say something about your pickleball session…", text: $draftCaption, axis: .vertical)
+                                .lineLimit(3...6)
+                        }
+                        Section("Photo placeholder color") {
+                            ColorPicker("Image Color", selection: $draftColor, supportsOpacity: true)
+                        }
+                    }
+                    .navigationTitle("New Post")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Cancel") { showComposer = false }
+                        }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Post") {
+                                addPostToFeed()
+                                showComposer = false
+                            }
+                            .disabled(draftCaption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -282,21 +338,41 @@ struct ProfileView: View {
 
     private var header: some View {
         VStack(spacing: 10) {
+            // Row with avatar and stats/name
             HStack(alignment: .top, spacing: 14) {
                 // Left: Avatar
-                PaddleAvatar(
-                    size: 86,
-                    fill: LinearGradient(colors: [.green, .teal], startPoint: .topLeading, endPoint: .bottomTrailing),
-                    ringColor: nil,
-                    ringLineWidth: 0
-                ) {
-                    Text(String(profile.username.prefix(1)).uppercased())
-                        .font(.title2).bold()
-                        .foregroundColor(.white)
+                ZStack {
+                    let outerSize: CGFloat = 86
+                    let innerSize: CGFloat = outerSize - 8
+                    PaddleAvatar(
+                        size: outerSize,
+                        fill: LinearGradient(colors: [.green, .teal], startPoint: .topLeading, endPoint: .bottomTrailing),
+                        ringColor: nil,
+                        ringLineWidth: 0
+                    ) {
+                        Group {
+                            if let img = profile.avatarImage {
+                                Image(uiImage: img)
+                                    .resizable()
+                                    .scaledToFill()
+                            } else {
+                                Text(String(profile.username.prefix(1)).uppercased())
+                                    .font(.title2).bold()
+                                    .foregroundColor(.white)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                            }
+                        }
+                        .frame(width: innerSize, height: innerSize)
+                        .clipped()
+                        .mask(
+                            PaddleShape()
+                                .frame(width: innerSize, height: innerSize)
+                        )
+                    }
                 }
 
-                // Right: Name, stats, bio
-                VStack(alignment: .leading, spacing: 10) { // increased spacing (was 6)
+                // Right: Name and stats (bio removed from here)
+                VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 8) {
                         Text(profile.username)
                             .font(.headline)
@@ -307,9 +383,8 @@ struct ProfileView: View {
                                 .foregroundColor(.blue)
                         }
                         Spacer(minLength: 8)
-                        // Use the original style, slightly larger, compact to fit one line
                         duprChip(profile.duprSingles)
-                            .fixedSize() // prevent wrapping inside the chip
+                            .fixedSize()
                     }
 
                     HStack(spacing: 18) {
@@ -321,45 +396,76 @@ struct ProfileView: View {
                             path.append(.following)
                         }
                     }
-                    .padding(.top, 2) // add a little extra separation from username row
-
-                    Text(profile.bio)
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-                        .lineLimit(3) // was 2
+                    .padding(.top, 2)
                 }
             }
             .padding(.horizontal)
 
-            // Removed the separate DUPR chip row here (moved next to username)
+            // Bio moved below avatar row so it starts under the profile pic
+            HStack(alignment: .top) {
+                // Left spacer matching avatar width so bio aligns with right column
+                Color.clear
+                    .frame(width: 86) // avatar outer size
+                Text(profile.bio)
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+                    .lineLimit(3)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal)
 
-            // Line 2 under that: rounded chips + share + edit
-            HStack(spacing: 9) {
-                RoundedChip(text: "👋 right")
-                RoundedChip(text: "36")
-                RoundedChip(text: "5'10\"")
+            // Line 2: chips (left), prominent centered plus, share & edit (right)
+            ZStack {
+                // Left-aligned chips
+                HStack(spacing: 9) {
+                    RoundedChip(text: "\(profile.handedness.emoji) \(profile.handedness.rawValue.lowercased())")
+                    RoundedChip(text: profile.height.formatted)
+                    Spacer()
+                }
 
-                Spacer()
-
+                // Center: plus button exactly centered in the row
                 Button {
-                    showProfileShareSheet = true
+                    draftCaption = ""
+                    draftColor = .green
+                    showComposer = true
                 } label: {
-                    Image(systemName: "square.and.arrow.up")
-                        .font(.subheadline.bold())
-                        .frame(width: 40, height: 40)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(Color(.secondarySystemGroupedBackground)))
+                    ZStack {
+                        Circle()
+                            .fill(Color.accentColor)
+                            .frame(width: 52, height: 52)
+                            .shadow(color: Color.black.opacity(0.12), radius: 8, x: 0, y: 4)
+
+                        Image(systemName: "plus")
+                            .font(.system(size: 22, weight: .bold))
+                            .foregroundColor(.white)
+                    }
+                    .accessibilityLabel("Add Post")
                 }
                 .buttonStyle(.plain)
 
-                Button {
-                    path.append(.edit)
-                } label: {
-                    Text("Edit")
-                        .font(.subheadline.bold())
-                        .frame(width: 56, height: 40)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(Color(.secondarySystemGroupedBackground)))
+                // Right-aligned actions
+                HStack(spacing: 9) {
+                    Spacer()
+                    Button {
+                        showProfileShareSheet = true
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.subheadline.bold())
+                            .frame(width: 40, height: 40)
+                            .background(RoundedRectangle(cornerRadius: 10).fill(Color(.secondarySystemGroupedBackground)))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        path.append(.edit)
+                    } label: {
+                        Text("Edit")
+                            .font(.subheadline.bold())
+                            .frame(width: 56, height: 40)
+                            .background(RoundedRectangle(cornerRadius: 10).fill(Color(.secondarySystemGroupedBackground)))
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
             .padding(.horizontal)
         }
@@ -399,14 +505,13 @@ struct ProfileView: View {
         HStack(spacing: 6) {
             Image(systemName: "chart.bar.fill")
                 .font(.caption.bold())
-            // Prevent internal wrapping and keep it compact
             Text("DUPR \(value)")
                 .font(.callout).bold()
                 .lineLimit(1)
                 .minimumScaleFactor(0.9)
         }
         .foregroundColor(.blue)
-        .padding(.horizontal, 8) // slightly tighter to help fit one line
+        .padding(.horizontal, 8)
         .padding(.vertical, 5)
         .background(Capsule().fill(Color.blue.opacity(0.12)))
         .contentShape(Capsule())
@@ -460,23 +565,26 @@ struct ProfileView: View {
         .padding(.horizontal, 1)
     }
 
+    // Matches: show same cards as GroupsView "My Tournaments"
     private var matchesList: some View {
         VStack(spacing: 12) {
-            ForEach(matches) { m in
-                Button {
-                    path.append(.match(m))
-                } label: {
-                    MatchRow(result: m)
-                        .background(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(Color(.systemBackground))
-                                .shadow(color: .black.opacity(0.05), radius: 6, x: 0, y: 3)
-                        )
+            if tournaments.joined.isEmpty {
+                Text("No upcoming tournaments you’ve joined.")
+                    .foregroundColor(.secondary)
+                    .padding(.horizontal)
+            } else {
+                ForEach(tournaments.joined) { event in
+                    NavigationLink {
+                        EventDetailsView(event: event)
+                    } label: {
+                        EventCard(event: event)
+                            .padding(.horizontal)
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal)
+        .padding(.bottom, 24)
     }
 
     private var mediaGrid: some View {
@@ -498,6 +606,26 @@ struct ProfileView: View {
         }
         .padding(.horizontal, 1)
     }
+
+    // MARK: - Add Post to Feed
+
+    private func addPostToFeed() {
+        let caption = draftCaption.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !caption.isEmpty else { return }
+
+        let new = FeedPost(
+            username: profile.username,
+            avatarColor: .green,          // simple mapping; could derive from avatar
+            imageColor: draftColor.opacity(0.4),
+            liked: false,
+            likes: 0,
+            caption: caption,
+            timeAgo: "now",
+            comments: []
+        )
+        feed.posts.insert(new, at: 0)
+        profile.postsCount += 1
+    }
 }
 
 // MARK: - Rows
@@ -508,12 +636,12 @@ private struct MatchRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Circle()
-                .fill((result.isWin ? Color.green : Color.red).opacity(0.18))
+                .fill((result.isWin ? Color.green : Color.blue).opacity(0.18)) // neutral blue when unknown
                 .frame(width: 48, height: 48)
                 .overlay(
-                    Image(systemName: result.isWin ? "checkmark" : "xmark")
+                    Image(systemName: "trophy")
                         .font(.headline).bold()
-                        .foregroundColor(result.isWin ? .green : .red)
+                        .foregroundColor(result.isWin ? .green : .blue)
                 )
 
             VStack(alignment: .leading, spacing: 2) {
@@ -526,12 +654,15 @@ private struct MatchRow: View {
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
-                Text("vs \(result.opponent) • \(result.round) • \(result.surface)")
+                // Use opponent as secondary (here it's Event.title)
+                Text("\(result.opponent) • \(result.round) • \(result.surface)")
                     .font(.caption)
                     .foregroundColor(.secondary)
                     .lineLimit(1)
-                Text(result.score)
-                    .font(.footnote).bold()
+                if !result.score.isEmpty {
+                    Text(result.score)
+                        .font(.footnote).bold()
+                }
             }
         }
         .padding(.horizontal, 12)
@@ -731,7 +862,7 @@ private struct ProfileShareSheet: View {
                     Text("Suggested")
                         .font(.caption).bold()
                         .foregroundColor(.secondary)
-                        .padding(.horizontal)
+                    .padding(.horizontal)
 
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 12) {
@@ -851,7 +982,7 @@ private struct ProfileShareSheet: View {
             }
             .padding(.horizontal)
             .padding(.vertical, 10)
-            .background(Color.white) // solid instead of .ultraThinMaterial
+            .background(Color.white)
         }
         .background(Color.white.ignoresSafeArea())
     }
@@ -897,7 +1028,6 @@ private struct QuickShareSheet: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            // Header
             HStack(spacing: 12) {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(LinearGradient(colors: [.green, .teal], startPoint: .topLeading, endPoint: .bottomTrailing))
@@ -914,7 +1044,6 @@ private struct QuickShareSheet: View {
             }
             .padding(.horizontal)
 
-            // Quick actions grid
             HStack(spacing: 12) {
                 QuickActionButton(icon: "message.fill", label: "Messages", action: onMessages)
                 QuickActionButton(icon: "envelope.fill", label: "Mail", action: onMail)
@@ -923,7 +1052,6 @@ private struct QuickShareSheet: View {
             }
             .padding(.horizontal)
 
-            // Tip
             Text("Use More… to access AirDrop, social apps, and more.")
                 .font(.caption)
                 .foregroundColor(.secondary)
@@ -973,23 +1101,53 @@ private struct EditProfileView: View {
     @State private var duprSingles: String = ""
     @State private var verified: Bool = false
 
+    // New: handedness and height editors
+    @State private var handedness: Handedness = .right
+    @State private var heightFeet: Int = 5
+    @State private var heightInches: Int = 10
+
+    private let feetRange = Array(3...7)
+    private let inchesRange = Array(0...11)
+
+    // New: photo picker
+    @State private var showingPicker = false
+    @State private var selectedItem: PhotosPickerItem? = nil
+    @State private var tempAvatarImage: UIImage? = nil
+
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
                 // Header avatar + change photo
                 VStack(spacing: 10) {
-                    ZStack {
-                        Circle()
-                            .fill(LinearGradient(colors: [.green, .teal], startPoint: .topLeading, endPoint: .bottomTrailing))
-                            .frame(width: 86, height: 86)
-                            .overlay(
+                    let outerSize: CGFloat = 86
+                    let innerSize: CGFloat = outerSize - 8
+                    PaddleAvatar(
+                        size: outerSize,
+                        fill: LinearGradient(colors: [.green, .teal], startPoint: .topLeading, endPoint: .bottomTrailing),
+                        ringColor: nil,
+                        ringLineWidth: 0
+                    ) {
+                        Group {
+                            if let img = tempAvatarImage ?? profile.avatarImage {
+                                Image(uiImage: img)
+                                    .resizable()
+                                    .scaledToFill()
+                            } else {
                                 Text(String(username.prefix(1)).uppercased())
                                     .font(.title2).bold()
                                     .foregroundColor(.white)
-                            )
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                            }
+                        }
+                        .frame(width: innerSize, height: innerSize)
+                        .clipped()
+                        .mask(
+                            PaddleShape()
+                                .frame(width: innerSize, height: innerSize)
+                        )
                     }
                     Button {
-                        // Hook up image picker here
+                        showingPicker = true
                     } label: {
                         Text("Change profile photo")
                             .font(.subheadline).bold()
@@ -1010,11 +1168,58 @@ private struct EditProfileView: View {
                 }
                 .padding(.horizontal)
 
+                // Handedness + Height
+                VStack(spacing: 0) {
+                    HStack(alignment: .center) {
+                        Text("Handed")
+                            .font(.subheadline)
+                            .frame(width: 90, alignment: .leading)
+                            .foregroundColor(.secondary)
+                        Picker("", selection: $handedness) {
+                            ForEach(Handedness.allCases) { h in
+                                Text(h.rawValue).tag(h)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                    }
+                    .frame(height: 48)
+                    .padding(.horizontal)
+
+                    Divider().padding(.leading)
+
+                    HStack(alignment: .center, spacing: 14) {
+                        Text("Height")
+                            .font(.subheadline)
+                            .frame(width: 90, alignment: .leading)
+                            .foregroundColor(.secondary)
+
+                        HStack(spacing: 10) {
+                            Picker("Feet", selection: $heightFeet) {
+                                ForEach(feetRange, id: \.self) { f in
+                                    Text("\(f) ft").tag(f)
+                                }
+                            }
+                            .pickerStyle(.menu)
+
+                            Picker("Inches", selection: $heightInches) {
+                                ForEach(inchesRange, id: \.self) { i in
+                                    Text("\(i) in").tag(i)
+                                }
+                            }
+                            .pickerStyle(.menu)
+                        }
+                        Spacer()
+                    }
+                    .frame(height: 48)
+                    .padding(.horizontal)
+                }
+                .background(Color(.systemBackground))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .padding(.horizontal)
+
                 // Links / Professional account style rows (optional)
                 VStack(spacing: 0) {
-                    Button {
-                        // Add links flow
-                    } label: {
+                    Button { } label: {
                         HStack {
                             Text("Links")
                             Spacer()
@@ -1038,7 +1243,6 @@ private struct EditProfileView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .padding(.horizontal)
 
-                // Help text
                 Text("Personal information settings are available in Account Center.")
                     .font(.footnote)
                     .foregroundColor(.secondary)
@@ -1061,6 +1265,11 @@ private struct EditProfileView: View {
                     profile.bio = bio
                     profile.duprSingles = duprSingles
                     profile.verified = verified
+                    profile.handedness = handedness
+                    profile.height = Height(feet: heightFeet, inches: heightInches)
+                    if let img = tempAvatarImage {
+                        profile.avatarImage = img
+                    }
                     dismiss()
                 }
                 .bold()
@@ -1072,6 +1281,18 @@ private struct EditProfileView: View {
             bio = profile.bio
             duprSingles = profile.duprSingles
             verified = profile.verified
+            handedness = profile.handedness
+            heightFeet = profile.height.feet
+            heightInches = profile.height.inches
+            tempAvatarImage = profile.avatarImage
+        }
+        .photosPicker(isPresented: $showingPicker, selection: $selectedItem, matching: .images, preferredItemEncoding: .automatic)
+        .task(id: selectedItem) {
+            guard let item = selectedItem else { return }
+            if let data = try? await item.loadTransferable(type: Data.self),
+               let image = UIImage(data: data) {
+                tempAvatarImage = image
+            }
         }
     }
 
@@ -1124,13 +1345,13 @@ private struct EditProfileView: View {
                     .foregroundColor(.secondary)
 
                 TextField(placeholder, text: $text, axis: .vertical)
-                    .lineLimit(4...8) // was 3...6
+                    .lineLimit(4...8)
                     .textInputAutocapitalization(.sentences)
-                    .padding(.vertical, 2) // a touch more breathing room
+                    .padding(.vertical, 2)
             }
             .font(.subheadline)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 8) // was 6
+            .padding(.vertical, 8)
         }
     }
 }
@@ -1183,15 +1404,21 @@ private struct MatchDetailView: View, Identifiable {
                     Text(result.date)
                 }
             }
-            Section(header: Text("Opponent")) {
-                Text(result.opponent)
+            if !result.opponent.isEmpty {
+                Section(header: Text("Details")) {
+                    Text(result.opponent)
+                }
             }
-            Section(header: Text("Score")) {
-                Text(result.score).bold()
+            if !result.score.isEmpty {
+                Section(header: Text("Score")) {
+                    Text(result.score).bold()
+                }
             }
-            Section {
-                Label(result.isWin ? "Win" : "Loss", systemImage: result.isWin ? "checkmark.circle.fill" : "xmark.circle.fill")
-                    .foregroundColor(result.isWin ? .green : .red)
+            if !result.score.isEmpty {
+                Section {
+                    Label(result.isWin ? "Win" : "Loss", systemImage: result.isWin ? "checkmark.circle.fill" : "xmark.circle.fill")
+                        .foregroundColor(result.isWin ? .green : .red)
+                }
             }
         }
         .navigationTitle("Match")

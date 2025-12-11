@@ -6,11 +6,8 @@ struct RootRouterView: View {
 
     var body: some View {
         Group {
-            if session.isAuthenticated {
-                MainTabView()
-            } else {
-                AuthFlowView()
-            }
+            // Always show the main tabs so the first page is the feed (HomeView)
+            MainTabView()
         }
     }
 }
@@ -27,7 +24,7 @@ struct MainTabView: View {
         var icon: String {
             switch self {
             case .home: return "house"
-            case .groups: return "person.3"
+            case .groups: return "list.bullet"             // changed to list icon
             case .events: return "calendar.badge.clock"
             case .shop: return "cart"
             case .profile: return "person.crop.circle"
@@ -37,8 +34,8 @@ struct MainTabView: View {
         var filledIcon: String {
             switch self {
             case .home: return "house.fill"
-            case .groups: return "person.3.fill"
-            case .events: return "calendar.badge.clock" // no fill variant
+            case .groups: return "list.bullet"             // no filled variant; reuse same
+            case .events: return "calendar.badge.clock"    // no filled variant
             case .shop: return "cart.fill"
             case .profile: return "person.crop.circle.fill"
             }
