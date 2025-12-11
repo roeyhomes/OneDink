@@ -163,8 +163,6 @@ struct EventsFilterSheet: View {
 
                 ScrollView {
                     VStack(spacing: 16) {
-                        headerHero
-
                         // Cards
                         FilterCard(title: "Surface", icon: "square.2.layers.3d.top.filled", tint: .teal) {
                             Picker("", selection: $filter.surface) {
@@ -259,13 +257,6 @@ struct EventsFilterSheet: View {
                             }
                         }
 
-                        if filter.hasAnyActive {
-                            FiltersSummaryRow(filter: filter) {
-                                filter = .default
-                            }
-                            .padding(.horizontal)
-                        }
-
                         Spacer(minLength: 100)
                     }
                     .padding(.horizontal, 16)
@@ -335,40 +326,6 @@ struct EventsFilterSheet: View {
             }
         }
     }
-
-    // Header hero section
-    private var headerHero: some View {
-        HStack(spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(LinearGradient(colors: [.green.opacity(0.6), .teal.opacity(0.6)],
-                                         startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .frame(width: 56, height: 56)
-                Image(systemName: "line.3.horizontal.decrease.circle.fill")
-                    .font(.system(size: 24, weight: .bold))
-                    .foregroundColor(.white)
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Refine your search")
-                    .font(.headline)
-                Text("Find the right events by surface, level, cost, and more.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-            }
-            Spacer()
-        }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(.ultraThinMaterial)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .stroke(Color.black.opacity(0.05), lineWidth: 1)
-                )
-                .shadow(color: .black.opacity(0.08), radius: 12, x: 0, y: 8)
-        )
-        .padding(.horizontal, 0)
-    }
 }
 
 // Reusable card container
@@ -425,56 +382,19 @@ private struct ValueSliderRow: View {
     }
 }
 
-struct FiltersSummaryRow: View {
-    let filter: EventsFilter
-    var onClear: () -> Void
-
-    var body: some View {
-        HStack(spacing: 8) {
-            if filter.surface != .any { Chip(filter.surface.rawValue) }
-            if filter.minAttendees > 0 { Chip("≥ \(Int(filter.minAttendees))") }
-
-            // Replace switch with ifs to satisfy ViewBuilder
-            if filter.cost == .freeOnly {
-                Chip("Free")
-            }
-            if filter.cost == .paidOnly {
-                Chip("Paid")
-            }
-
-            if !filter.locationQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Chip("Loc: \(filter.locationQuery)")
-            }
-            if filter.useMaxDistance {
-                Chip("≤ \(Int(filter.maxDistance)) mi")
-            }
-            if filter.duprMin > 2.0 || filter.duprMax < 6.0 {
-                Chip(String(format: "DUPR %.1f–%.1f", filter.duprMin, filter.duprMax))
-            }
-            if filter.proOnly { Chip("Pro") }
-            if filter.prizeMoneyOnly { Chip("Prize $") }
-
-            Spacer()
-            Button("Clear") { onClear() }
-                .font(.caption).bold()
-        }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color(.systemGray6)))
-    }
-
-    @ViewBuilder
-    private func Chip(_ text: String) -> some View {
-        Text(text)
-            .font(.caption).bold()
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .background(Capsule().fill(Color(.systemGray5)))
-    }
+// MARK: - New: Browse Mode (Tournaments / Groups)
+private enum BrowseMode: String, CaseIterable, Identifiable {
+    case tournaments = "Tournaments"
+    case groups = "Groups"
+    var id: String { rawValue }
 }
 
 // MARK: - Main View
 
 struct EventsView: View {
+    @EnvironmentObject private var tournaments: TournamentsStore
+    @EnvironmentObject private var groupsStore: GroupsStore
+
     @State private var searchText: String = ""
     @State private var selectedScope: Scope = .all
     @State private var sort: Sort = .distance
@@ -487,58 +407,120 @@ struct EventsView: View {
     @State private var filter: EventsFilter = .default
     @State private var showFilters: Bool = false
 
+    // New: browse mode toggle (default to Groups so it's on the left)
+    @State private var mode: BrowseMode = .groups
+
+    // New: groups row actions (chips removed to match tournaments header)
+    private enum SkillLevel: String, CaseIterable, Identifiable {
+        case beginner = "Beginner"
+        case intermediate = "Intermediate"
+        case advanced = "Advanced"
+        var id: String { rawValue }
+    }
+    @State private var selectedGroupSkill: SkillLevel? = nil
+
     private let brandDarkGreen = Color(red: 0/255, green: 100/255, blue: 60/255)
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 12) {
-                    searchHeader
-                        .padding(.top, 8)
-
-                    scopePicker
-                        .padding(.horizontal)
-
-                    // Sort + Filters row
-                    HStack {
-                        Menu {
-                            Picker("Sort", selection: $sort) {
-                                ForEach(Sort.allCases, id: \.self) { s in
-                                    Text(s.title).tag(s)
-                                }
-                            }
-                        } label: {
-                            Label("Sort: \(sort.title)", systemImage: "arrow.up.arrow.down")
-                                .font(.subheadline)
-                        }
-
-                        Spacer()
-
-                        Button {
-                            showFilters = true
-                        } label: {
-                            Label("Filters", systemImage: "line.3.horizontal.decrease.circle")
-                                .font(.subheadline)
-                        }
-                        .buttonStyle(.plain)
+                    // Segmented control (Groups on left, Tournaments on right)
+                    Picker("Browse", selection: $mode) {
+                        Text(BrowseMode.groups.rawValue).tag(BrowseMode.groups)
+                        Text(BrowseMode.tournaments.rawValue).tag(BrowseMode.tournaments)
                     }
+                    .pickerStyle(.segmented)
                     .padding(.horizontal)
-                    .padding(.top, 4)
+                    .padding(.top, 8)
 
-                    if filter.hasAnyActive {
-                        FiltersSummaryRow(filter: filter) {
-                            filter = .default
-                        }
-                        .padding(.horizontal)
+                    // Search under toggle
+                    if mode == .tournaments {
+                        searchHeader
+                            .padding(.horizontal)
+                    } else {
+                        searchHeaderGroups
+                            .padding(.horizontal)
                     }
 
-                    LazyVStack(spacing: 12, pinnedViews: []) {
-                        ForEach(filteredAndSorted) { event in
-                            EventCard(event: event)
-                                .padding(.horizontal)
+                    // Match header layout for both modes: Sort + Filters only
+                    headerSortFiltersRow
+
+                    if mode == .tournaments {
+                        LazyVStack(spacing: 12, pinnedViews: []) {
+                            ForEach(filteredAndSorted) { event in
+                                NavigationLink {
+                                    EventDetailsView(event: event)
+                                } label: {
+                                    ZStack(alignment: .topTrailing) {
+                                        EventCard(event: event)
+
+                                        if tournaments.isJoined(id: event.id) {
+                                            Button {
+                                                tournaments.leave(id: event.id)
+                                            } label: {
+                                                Text("Leave")
+                                                    .font(.caption.bold())
+                                            }
+                                            .buttonStyle(.bordered)
+                                            .tint(.red)
+                                            .padding(8)
+                                        } else {
+                                            Button {
+                                                tournaments.join(event)
+                                            } label: {
+                                                Text("Join")
+                                                    .font(.caption.bold())
+                                            }
+                                            .buttonStyle(.borderedProminent)
+                                            .padding(8)
+                                        }
+                                    }
+                                    .padding(.horizontal)
+                                }
+                                .buttonStyle(.plain)
+                            }
                         }
+                        .padding(.bottom, 24)
+                    } else {
+                        // Groups mode list (content unchanged)
+                        LazyVStack(spacing: 12) {
+                            ForEach(filteredGroupPlay) { item in
+                                let evt = eventFromGroupItem(item)
+                                NavigationLink {
+                                    EventDetailsView(event: evt)
+                                } label: {
+                                    ZStack(alignment: .topTrailing) {
+                                        EventCard(event: evt)
+
+                                        if groupsStore.isJoined(groupName: item.groupName) {
+                                            Button {
+                                                groupsStore.leave(groupName: item.groupName)
+                                            } label: {
+                                                Text("Leave")
+                                                    .font(.caption.bold())
+                                            }
+                                            .buttonStyle(.bordered)
+                                            .tint(.red)
+                                            .padding(8)
+                                        } else {
+                                            Button {
+                                                groupsStore.join(groupName: item.groupName, color: .teal)
+                                            } label: {
+                                                Text("Join")
+                                                    .font(.caption.bold())
+                                            }
+                                            .buttonStyle(.borderedProminent)
+                                            .padding(8)
+                                        }
+                                    }
+                                    .padding(.horizontal)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.bottom, 24)
                     }
-                    .padding(.bottom, 24)
                 }
             }
             .background(
@@ -593,8 +575,7 @@ struct EventsView: View {
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
-            .navigationTitle("Nearby Events")
-            // Present filters as full-screen cover with the redesigned UI
+            .navigationTitle(mode == .tournaments ? "Nearby Events" : "Upcoming Group Play")
             .fullScreenCover(isPresented: $showFilters) {
                 EventsFilterSheet(filter: $filter)
             }
@@ -607,51 +588,85 @@ struct EventsView: View {
         }
     }
 
+    // MARK: - Common header row (Sort + Filters)
+
+    private var headerSortFiltersRow: some View {
+        HStack {
+            Menu {
+                Picker("Sort", selection: $sort) {
+                    ForEach(Sort.allCases, id: \.self) { s in
+                        Text(s.title).tag(s)
+                    }
+                }
+            } label: {
+                Label("Sort: \(sort.title)", systemImage: "arrow.up.arrow.down")
+                    .font(.subheadline)
+            }
+
+            Spacer()
+
+            Button {
+                showFilters = true
+            } label: {
+                Label("Filters", systemImage: "line.3.horizontal.decrease.circle")
+                    .font(.subheadline)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal)
+        .padding(.top, 4)
+    }
+
     // MARK: - Header sections
 
     private var searchHeader: some View {
         HStack(spacing: 8) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundColor(.secondary)
-                TextField("Search events", text: $searchText)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled(true)
-            }
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: 12).fill(Color(.systemGray6)))
-        }
-        .padding(.horizontal)
-    }
-
-    private var scopePicker: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(Scope.allCases) { s in
-                    let isOn = s == selectedScope
-                    Button {
-                        selectedScope = s
-                    } label: {
-                        Text(s.rawValue)
-                            .font(.subheadline.bold())
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .background(
-                                Capsule().fill(isOn ? Color.accentColor.opacity(0.15) : Color(.systemGray6))
-                            )
-                            .overlay(
-                                Capsule().stroke(isOn ? Color.accentColor : Color(.systemGray4), lineWidth: 1)
-                            )
-                    }
-                    .buttonStyle(.plain)
+            Image(systemName: "magnifyingglass")
+                .foregroundColor(.secondary)
+            TextField("Search events", text: $searchText)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled(true)
+            if !searchText.isEmpty {
+                Button {
+                    searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundColor(.secondary)
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
             }
-            .padding(.horizontal)
-            .padding(.vertical, 4)
         }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color(.systemGray6)))
     }
 
-    // MARK: - Data helpers
+    // Separate search for groups mode
+    @State private var searchGroups: String = ""
+
+    private var searchHeaderGroups: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundColor(.secondary)
+            TextField("Search group play", text: $searchGroups)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled(true)
+            if !searchGroups.isEmpty {
+                Button {
+                    searchGroups = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundColor(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color(.systemGray6)))
+    }
+
+    // MARK: - Data helpers (Tournaments)
 
     private var filteredAndSorted: [Event] {
         var list = events
@@ -666,18 +681,6 @@ struct EventsView: View {
             }
         }
 
-        // Scope -> filter by play mode
-        switch selectedScope {
-        case .all:
-            break
-        case .mens:
-            list = list.filter { $0.mode == .mens }
-        case .womens:
-            list = list.filter { $0.mode == .womens }
-        case .mixed:
-            list = list.filter { $0.mode == .mixed }
-        }
-
         // Filters
         if filter.surface != .any {
             list = list.filter { $0.surface == filter.surface }
@@ -688,12 +691,12 @@ struct EventsView: View {
 
         // Cost tri-state
         switch filter.cost {
-        case .any:
-            break
-        case .freeOnly:
-            list = list.filter { $0.isFree }
-        case .paidOnly:
-            list = list.filter { !$0.isFree }
+            case .any:
+                break
+            case .freeOnly:
+                list = list.filter { $0.isFree }
+            case .paidOnly:
+                list = list.filter { !$0.isFree }
         }
 
         // Location contains
@@ -731,6 +734,79 @@ struct EventsView: View {
         }
 
         return list
+    }
+
+    // MARK: - Data helpers (Groups mode)
+
+    private struct GroupPlayItem: Identifiable {
+        let id = UUID()
+        let groupName: String
+        let title: String
+        let date: Date
+        let time: String
+        let joinedCount: Int
+        let capacity: Int
+    }
+
+    private var allGroupPlay: [GroupPlayItem] {
+        // Synthesized upcoming group play items
+        let base: [GroupPlayItem] = [
+            GroupPlayItem(groupName: "Morning Dinkers", title: "Round Robin", date: Date().addingTimeInterval(3600 * 6), time: "6:00 PM", joinedCount: 6, capacity: 12),
+            GroupPlayItem(groupName: "Weekend Warriors", title: "Ladder Night", date: Date().addingTimeInterval(3600 * 48), time: "10:00 AM", joinedCount: 10, capacity: 16),
+            GroupPlayItem(groupName: "Beginners Club", title: "Beginner Clinic", date: Date().addingTimeInterval(3600 * 30), time: "9:30 AM", joinedCount: 8, capacity: 12),
+            GroupPlayItem(groupName: "Doubles Strategy", title: "Doubles Scrimmage", date: Date().addingTimeInterval(3600 * 72), time: "7:30 PM", joinedCount: 12, capacity: 16),
+            GroupPlayItem(groupName: "Advanced Play 4.0+", title: "Advanced Drills", date: Date().addingTimeInterval(3600 * 90), time: "7:00 PM", joinedCount: 10, capacity: 14)
+        ]
+        return base
+    }
+
+    private var filteredGroupPlay: [GroupPlayItem] {
+        var list = allGroupPlay
+
+        let q = searchGroups.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !q.isEmpty {
+            list = list.filter {
+                $0.groupName.lowercased().contains(q) ||
+                $0.title.lowercased().contains(q) ||
+                $0.time.lowercased().contains(q)
+            }
+        }
+
+        // Sort by soonest date for a sensible default
+        list.sort { $0.date < $1.date }
+        return list
+    }
+
+    private func eventFromGroupItem(_ item: GroupPlayItem) -> Event {
+        let dateString = formattedDateAndTime(item.date, time: item.time)
+        return Event(
+            title: item.title,
+            location: item.groupName,
+            dateString: dateString,
+            distanceMiles: 0.0,
+            attendees: item.joinedCount,
+            color: .teal,
+            surface: .any,
+            isFree: true,
+            dupr: 0.0,
+            isProTournament: false,
+            hasPrizeMoney: false,
+            tournamentTitle: "Group Play",
+            mode: .mixed
+        )
+    }
+
+    private func formattedDateAndTime(_ date: Date, time: String) -> String {
+        let cal = Calendar.current
+        if cal.isDateInToday(date) {
+            return "Today \(time)"
+        } else if cal.isDateInTomorrow(date) {
+            return "Tomorrow \(time)"
+        } else {
+            let df = DateFormatter()
+            df.dateFormat = "E h:mm a"
+            return "\(df.string(from: date))"
+        }
     }
 }
 
