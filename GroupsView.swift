@@ -229,10 +229,10 @@ struct GroupsView: View {
             .toolbar {
                 // Centered brand title like other tabs
                 ToolbarItem(placement: .principal) {
-                    Text("pickle")
+                    Text("OneDink")
                         .font(.system(size: 26, weight: .black, design: .rounded))
                         .foregroundColor(brandDarkGreen)
-                        .accessibilityLabel("Pickle")
+                        .accessibilityLabel("OneDink")
                 }
                 // Top-left: launcher (matches EventsView)
                 ToolbarItem(placement: .topBarLeading) {
@@ -303,3 +303,4 @@ struct GroupsView: View {
         }
     }
 }
+

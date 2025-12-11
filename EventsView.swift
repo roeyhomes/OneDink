@@ -550,10 +550,10 @@ struct EventsView: View {
             )
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    Text("pickle")
+                    Text("OneDink")
                         .font(.system(size: 26, weight: .black, design: .rounded))
                         .foregroundColor(brandDarkGreen)
-                        .accessibilityLabel("Pickle")
+                        .accessibilityLabel("OneDink")
                 }
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
@@ -891,3 +891,4 @@ struct EventCard: View {
         )
     }
 }
+

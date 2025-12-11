@@ -38,69 +38,68 @@ struct HomeView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                // Stories section (top)
-                if !stories.isEmpty {
-                    Section {
+            ScrollView {
+                VStack(spacing: 0) {
+                    // Stories
+                    if !stories.isEmpty {
                         StoriesRow(stories: stories) { tapped in
                             showingStoryAlert = tapped
                         }
-                        .listRowInsets(EdgeInsets(top: 12, leading: 0, bottom: 8, trailing: 0))
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
+                        .padding(.top, 12)
+                        .padding(.bottom, 8)
                     }
-                }
 
-                // Events carousel (header removed)
-                if !followEvents.isEmpty {
-                    Section {
+                    // Follow Events row
+                    if !followEvents.isEmpty {
                         FollowEventsRow(events: followEvents) { ev in
                             selectedFollowEvent = ev
                             showEventDetails = true
                         }
-                        .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 12, trailing: 12))
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
                     }
-                }
 
-                // Existing posts feed
-                ForEach(feed.posts) { post in
-                    let isExpanded = expandedPosts.contains(post.id)
-                    PostCell(
-                        post: .constant(post), // display values; interactions call back into store
-                        isExpanded: isExpanded,
-                        onToggleComments: {
-                            if isExpanded {
-                                expandedPosts.remove(post.id)
-                            } else {
-                                expandedPosts.insert(post.id)
-                            }
-                        },
-                        onAddComment: { text in
-                            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                            guard !trimmed.isEmpty else { return }
-                            feed.addComment(trimmed, to: post.id)
-                            expandedPosts.insert(post.id)
-                        },
-                        onOptions: {
-                            optionsPost = post
-                        },
-                        onSharePost: {
-                            // Open custom half-sheet with Instagram-like options
-                            sendSheetPost = post
+                    // Posts feed (Threads-like)
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        // Demo text-only post
+                        TextOnlyDemoPostCell(
+                            username: "morgan",
+                            avatarColor: .purple,
+                            caption: "Finally nailed my third-shot drop today 🙌 Any tips to keep it consistent?",
+                            likes: 42,
+                            timeAgo: "2 HRS AGO",
+                            onOptions: { /* demo */ },
+                            onComment: { /* demo */ },
+                            onShare: { /* demo */ },
+                            onSave: { /* demo */ },
+                            isSaved: false
+                        )
+                        Divider().padding(.leading, 56)
+
+                        ForEach(feed.posts) { post in
+                            let isExpanded = expandedPosts.contains(post.id)
+                            ThreadsPostCell(
+                                post: post,
+                                isExpanded: isExpanded,
+                                onToggleComments: {
+                                    if isExpanded { expandedPosts.remove(post.id) } else { expandedPosts.insert(post.id) }
+                                },
+                                onAddComment: { text in
+                                    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    guard !trimmed.isEmpty else { return }
+                                    feed.addComment(trimmed, to: post.id)
+                                    expandedPosts.insert(post.id)
+                                },
+                                onOptions: { optionsPost = post },
+                                onSharePost: { sendSheetPost = post }
+                            )
+                            .environmentObject(feed)
+                            Divider().padding(.leading, 56)
                         }
-                    )
-                    .environmentObject(feed)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 16, trailing: 0))
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
+                    }
+                    .padding(.top, 4)
+                    .padding(.bottom, 16)
                 }
-            }
-            .listStyle(.plain)
-            // Keep the feed close to the bottom bar
-            .safeAreaInset(edge: .bottom) {
-                Color.clear.frame(height: 0)
             }
             // Post options (three dots) sheet
             .sheet(item: $optionsPost) { selected in
@@ -216,6 +215,206 @@ struct HomeView: View {
                 }
             }
         }
+    }
+}
+
+// MARK: - Threads-like Post Cell
+private struct ThreadsPostCell: View {
+    @EnvironmentObject private var feed: FeedStore
+
+    let post: FeedPost
+    let isExpanded: Bool
+    var onToggleComments: () -> Void
+    var onAddComment: (String) -> Void
+    var onOptions: () -> Void
+    var onSharePost: () -> Void
+
+    @State private var draftComment: String = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            // Header
+            HStack(alignment: .top, spacing: 10) {
+                Circle()
+                    .fill(post.avatarColor.gradient)
+                    .frame(width: 36, height: 36)
+                    .overlay(
+                        Text(String(post.username.prefix(1)).uppercased())
+                            .font(.caption).bold()
+                            .foregroundColor(.white)
+                    )
+
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(post.username).font(.subheadline).bold()
+                        Spacer()
+                        Button(action: onOptions) {
+                            Image(systemName: "ellipsis")
+                                .rotationEffect(.degrees(90))
+                                .foregroundColor(.primary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    // Caption
+                    Text(post.caption)
+                        .font(.subheadline)
+                }
+            }
+
+            // Media (optional style like Threads)
+            Rectangle()
+                .fill(post.imageColor.gradient)
+                .frame(maxWidth: .infinity)
+                .frame(height: 300)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(
+                    Image(systemName: "photo")
+                        .font(.system(size: 44, weight: .light))
+                        .foregroundColor(.white.opacity(0.75))
+                )
+
+            // Actions
+            HStack(spacing: 16) {
+                Button {
+                    // Local like demo: not persisted, mirrors PostActions look
+                } label: {
+                    Image(systemName: post.liked ? "heart.fill" : "heart")
+                        .foregroundColor(post.liked ? .red : .primary)
+                        .font(.system(size: 20, weight: .semibold))
+                }
+                .buttonStyle(.plain)
+
+                Button(action: onToggleComments) {
+                    Image(systemName: "bubble.right")
+                        .font(.system(size: 20, weight: .semibold))
+                }
+                .buttonStyle(.plain)
+
+                Button(action: onSharePost) {
+                    Image(systemName: "paperplane")
+                        .font(.system(size: 20, weight: .semibold))
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+
+                Button {
+                    feed.toggleSave(for: post.id)
+                } label: {
+                    Image(systemName: post.isSaved ? "bookmark.fill" : "bookmark")
+                        .font(.system(size: 20, weight: .semibold))
+                }
+                .buttonStyle(.plain)
+            }
+
+            // Likes + time
+            Text("\(post.likes) likes")
+                .font(.subheadline).bold()
+            Text(post.timeAgo.uppercased())
+                .font(.caption2)
+                .foregroundColor(.secondary)
+
+            // Inline comments (collapsed by default)
+            if isExpanded {
+                VStack(spacing: 8) {
+                    ForEach(post.comments) { c in
+                        CommentRow(comment: c)
+                    }
+                    CommentInputRow(
+                        text: $draftComment,
+                        onSend: {
+                            let text = draftComment
+                            onAddComment(text)
+                            draftComment = ""
+                        }
+                    )
+                }
+                .transition(.opacity)
+            }
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 12)
+        .background(Color.clear)
+    }
+}
+
+// MARK: - Text-only demo post (no photo)
+private struct TextOnlyDemoPostCell: View {
+    let username: String
+    let avatarColor: Color
+    let caption: String
+    let likes: Int
+    let timeAgo: String
+    var onOptions: () -> Void
+    var onComment: () -> Void
+    var onShare: () -> Void
+    var onSave: () -> Void
+    var isSaved: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            // Header
+            HStack(alignment: .top, spacing: 10) {
+                Circle()
+                    .fill(avatarColor.gradient)
+                    .frame(width: 36, height: 36)
+                    .overlay(
+                        Text(String(username.prefix(1)).uppercased())
+                            .font(.caption).bold()
+                            .foregroundColor(.white)
+                    )
+
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(username).font(.subheadline).bold()
+                        Spacer()
+                        Button(action: onOptions) {
+                            Image(systemName: "ellipsis")
+                                .rotationEffect(.degrees(90))
+                                .foregroundColor(.primary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    // Caption only (no media)
+                    Text(caption)
+                        .font(.subheadline)
+                }
+            }
+
+            // Actions (no media above)
+            HStack(spacing: 16) {
+                Button(action: onComment) {
+                    Image(systemName: "bubble.right")
+                        .font(.system(size: 20, weight: .semibold))
+                }
+                .buttonStyle(.plain)
+
+                Button(action: onShare) {
+                    Image(systemName: "paperplane")
+                        .font(.system(size: 20, weight: .semibold))
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+
+                Button(action: onSave) {
+                    Image(systemName: isSaved ? "bookmark.fill" : "bookmark")
+                        .font(.system(size: 20, weight: .semibold))
+                }
+                .buttonStyle(.plain)
+            }
+
+            // Likes + time
+            Text("\(likes) likes")
+                .font(.subheadline).bold()
+            Text(timeAgo.uppercased())
+                .font(.caption2)
+                .foregroundColor(.secondary)
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 12)
     }
 }
 
@@ -566,3 +765,4 @@ private struct CommentInputRow: View {
 
 // MARK: - Follow Events UI
 // ... other views unchanged (StoriesRow, FollowEventsRow, FollowEventDetailView, sheets, ShareSheet)
+

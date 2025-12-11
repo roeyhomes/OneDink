@@ -115,6 +115,9 @@ struct ProfileView: View {
     @State private var draftCaption: String = ""
     @State private var draftColor: Color = .green
 
+    @State private var quickComposerShowPhotoPicker = false
+    @State private var quickComposerPickedItem: PhotosPickerItem? = nil
+
     // Lightweight user model for Followers/Following lists
     struct LocalUser: Identifiable, Hashable {
         let id = UUID()
@@ -177,7 +180,7 @@ struct ProfileView: View {
 
                     switch section {
                     case .posts:
-                        postsGrid
+                        postsFeed
                     case .matches:
                         matchesList
                     case .tags:
@@ -303,33 +306,44 @@ struct ProfileView: View {
                 .presentationDetents([.medium])
                 .presentationDragIndicator(.visible)
             }
-            // Simple composer sheet for adding a feed post
+            // Simple composer sheet for adding a feed post -- replaced with new Threads-like create page
             .sheet(isPresented: $showComposer) {
-                NavigationStack {
-                    Form {
-                        Section("Caption") {
-                            TextField("Say something about your pickleball session…", text: $draftCaption, axis: .vertical)
-                                .lineLimit(3...6)
-                        }
-                        Section("Photo placeholder color") {
-                            ColorPicker("Image Color", selection: $draftColor, supportsOpacity: true)
-                        }
+                CreateThreadPostView(
+                    username: profile.username,
+                    onCancel: { showComposer = false },
+                    onPost: { caption, imageColor in
+                        // Create a feed post using caption and optional color placeholder
+                        let trimmed = caption.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !trimmed.isEmpty else { return }
+                        let new = FeedPost(
+                            username: profile.username,
+                            avatarColor: .green,
+                            imageColor: (imageColor ?? Color.accentColor.opacity(0.2)),
+                            liked: false,
+                            likes: 0,
+                            caption: trimmed,
+                            timeAgo: "now",
+                            comments: []
+                        )
+                        feed.posts.insert(new, at: 0)
+                        profile.postsCount += 1
+                        showComposer = false
                     }
-                    .navigationTitle("New Post")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Cancel") { showComposer = false }
-                        }
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Post") {
-                                addPostToFeed()
-                                showComposer = false
-                            }
-                            .disabled(draftCaption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        }
-                    }
+                )
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+            }
+            .photosPicker(isPresented: $quickComposerShowPhotoPicker, selection: $quickComposerPickedItem, matching: .images, preferredItemEncoding: .automatic)
+            .task(id: quickComposerPickedItem) {
+                guard let item = quickComposerPickedItem else { return }
+                if let data = try? await item.loadTransferable(type: Data.self) {
+                    let hash = abs(data.hashValue)
+                    let colors: [Color] = [.green, .teal, .mint, .cyan, .blue, .purple, .pink, .orange]
+                    draftColor = colors[hash % colors.count].opacity(0.4)
+                    draftCaption = ""
+                    showComposer = true
                 }
+                quickComposerPickedItem = nil
             }
         }
     }
@@ -545,6 +559,48 @@ struct ProfileView: View {
 
     // MARK: - Sections
 
+    private var postsFeed: some View {
+        // Filter global feed by this profile's username
+        let userPosts = feed.posts.filter { $0.username == profile.username }
+        return LazyVStack(alignment: .leading, spacing: 0) {
+            // Quick composer at top (Facebook-like)
+            PostQuickComposer(
+                username: profile.username,
+                onWrite: {
+                    draftCaption = ""
+                    draftColor = .green
+                    showComposer = true
+                },
+                onAddPhoto: {
+                    quickComposerShowPhotoPicker = true
+                }
+            )
+            .padding(.horizontal)
+            .padding(.top, 8)
+            Divider().padding(.leading, 56)
+
+            ForEach(userPosts) { post in
+                // Local expanded state not persisted by id in profile; keep collapsed
+                ProfileThreadsPostCell(
+                    post: post,
+                    isExpanded: false,
+                    onToggleComments: { },
+                    onAddComment: { _ in },
+                    onOptions: { },
+                    onSharePost: { }
+                )
+                .environmentObject(feed)
+                Divider().padding(.leading, 56)
+            }
+            if userPosts.isEmpty {
+                Text("No posts yet.")
+                    .foregroundColor(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, 24)
+            }
+        }
+    }
+
     private var postsGrid: some View {
         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 2) {
             ForEach(posts) { post in
@@ -625,6 +681,164 @@ struct ProfileView: View {
         )
         feed.posts.insert(new, at: 0)
         profile.postsCount += 1
+    }
+}
+
+// MARK: - Quick Composer (Facebook-like)
+private struct PostQuickComposer: View {
+    let username: String
+    var onWrite: () -> Void
+    var onAddPhoto: () -> Void
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Circle()
+                .fill(Color.green.gradient)
+                .frame(width: 36, height: 36)
+                .overlay(
+                    Text(String(username.prefix(1)).uppercased())
+                        .font(.caption).bold()
+                        .foregroundColor(.white)
+                )
+
+            Button(action: onWrite) {
+                Text("Write something…")
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 10)
+                    .padding(.horizontal, 12)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(Color(.systemGray6)))
+            }
+            .buttonStyle(.plain)
+
+            Button(action: onAddPhoto) {
+                Image(systemName: "photo.fill.on.rectangle.fill")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundColor(.blue)
+                    .frame(width: 36, height: 36)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Color(.secondarySystemGroupedBackground)))
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
+// MARK: - Threads-like post cell for Profile
+private struct ProfileThreadsPostCell: View {
+    @EnvironmentObject private var feed: FeedStore
+
+    let post: FeedPost
+    let isExpanded: Bool
+    var onToggleComments: () -> Void
+    var onAddComment: (String) -> Void
+    var onOptions: () -> Void
+    var onSharePost: () -> Void
+
+    @State private var draftComment: String = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            // Header
+            HStack(alignment: .top, spacing: 10) {
+                Circle()
+                    .fill(post.avatarColor.gradient)
+                    .frame(width: 36, height: 36)
+                    .overlay(
+                        Text(String(post.username.prefix(1)).uppercased())
+                            .font(.caption).bold()
+                            .foregroundColor(.white)
+                    )
+
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(post.username).font(.subheadline).bold()
+                        Spacer()
+                        Button(action: onOptions) {
+                            Image(systemName: "ellipsis")
+                                .rotationEffect(.degrees(90))
+                                .foregroundColor(.primary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    // Caption
+                    Text(post.caption)
+                        .font(.subheadline)
+                }
+            }
+
+            // Media
+            Rectangle()
+                .fill(post.imageColor.gradient)
+                .frame(maxWidth: .infinity)
+                .frame(height: 300)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(
+                    Image(systemName: "photo")
+                        .font(.system(size: 44, weight: .light))
+                        .foregroundColor(.white.opacity(0.75))
+                )
+
+            // Actions
+            HStack(spacing: 16) {
+                Button { /* local like demo */ } label: {
+                    Image(systemName: post.liked ? "heart.fill" : "heart")
+                        .foregroundColor(post.liked ? .red : .primary)
+                        .font(.system(size: 20, weight: .semibold))
+                }
+                .buttonStyle(.plain)
+
+                Button(action: onToggleComments) {
+                    Image(systemName: "bubble.right")
+                        .font(.system(size: 20, weight: .semibold))
+                }
+                .buttonStyle(.plain)
+
+                Button(action: onSharePost) {
+                    Image(systemName: "paperplane")
+                        .font(.system(size: 20, weight: .semibold))
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+
+                Button {
+                    feed.toggleSave(for: post.id)
+                } label: {
+                    Image(systemName: post.isSaved ? "bookmark.fill" : "bookmark")
+                        .font(.system(size: 20, weight: .semibold))
+                }
+                .buttonStyle(.plain)
+            }
+
+            // Likes + time
+            Text("\(post.likes) likes")
+                .font(.subheadline).bold()
+            Text(post.timeAgo.uppercased())
+                .font(.caption2)
+                .foregroundColor(.secondary)
+
+            // Inline comments
+            if isExpanded {
+                VStack(spacing: 8) {
+                    ForEach(post.comments) { c in
+                        CommentRow(comment: c)
+                    }
+                    CommentInputRow(
+                        text: $draftComment,
+                        onSend: {
+                            let text = draftComment
+                            onAddComment(text)
+                            draftComment = ""
+                        }
+                    )
+                }
+                .transition(.opacity)
+            }
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 12)
     }
 }
 
@@ -1089,6 +1303,118 @@ private struct QuickActionButton: View {
     }
 }
 
+// MARK: - Threads-like Create Post Page
+private struct CreateThreadPostView: View {
+    let username: String
+    var onCancel: () -> Void
+    var onPost: (_ caption: String, _ imageColor: Color?) -> Void
+
+    @State private var caption: String = ""
+    @State private var showPhotoPicker = false
+    @State private var pickedPhotoItem: PhotosPickerItem? = nil
+    @State private var placeholderColor: Color? = nil
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    // Header: avatar + username
+                    HStack(spacing: 12) {
+                        Circle()
+                            .fill(Color.green.gradient)
+                            .frame(width: 36, height: 36)
+                            .overlay(
+                                Text(String(username.prefix(1)).uppercased())
+                                    .font(.caption).bold()
+                                    .foregroundColor(.white)
+                            )
+                        Text(username).font(.subheadline).bold()
+                        Spacer()
+                    }
+                    .padding(.top, 8)
+
+                    // Caption input (Threads-like)
+                    TextEditor(text: $caption)
+                        .font(.body)
+                        .frame(minHeight: 120)
+                        .padding(10)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(Color(.systemGray6)))
+                        .overlay(
+                            Group {
+                                if caption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                    Text("Start a thread…")
+                                        .foregroundColor(.secondary)
+                                        .padding(.horizontal, 16)
+                                        .padding(.vertical, 14)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                            }
+                        )
+
+                    // Media preview (placeholder color block if selected)
+                    if let color = placeholderColor {
+                        RoundedRectangle(cornerRadius: 12)
+                            .fill(color.gradient)
+                            .frame(height: 220)
+                            .overlay(
+                                Image(systemName: "photo")
+                                    .font(.system(size: 44, weight: .light))
+                                    .foregroundColor(.white.opacity(0.75))
+                            )
+                    }
+
+                    // Action row: add photo (more actions can be added similarly)
+                    HStack(spacing: 12) {
+                        Button {
+                            showPhotoPicker = true
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "photo.fill.on.rectangle.fill")
+                                    .foregroundColor(.blue)
+                                Text("Add photo")
+                                    .font(.subheadline).bold()
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .background(RoundedRectangle(cornerRadius: 10).fill(Color(.secondarySystemGroupedBackground)))
+                        }
+                        .buttonStyle(.plain)
+
+                        Spacer()
+                    }
+                }
+                .padding(.horizontal)
+                .padding(.bottom, 16)
+            }
+            .navigationTitle("New Thread")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { onCancel() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Post") {
+                        onPost(caption, placeholderColor)
+                    }
+                    .disabled(caption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+        // Photo picker and loader
+        .photosPicker(isPresented: $showPhotoPicker, selection: $pickedPhotoItem, matching: .images, preferredItemEncoding: .automatic)
+        .task(id: pickedPhotoItem) {
+            guard let item = pickedPhotoItem else { return }
+            if let data = try? await item.loadTransferable(type: Data.self) {
+                // Map image to a stable color placeholder for this demo
+                let hash = abs(data.hashValue)
+                let colors: [Color] = [.green, .teal, .mint, .cyan, .blue, .purple, .pink, .orange]
+                placeholderColor = colors[hash % colors.count].opacity(0.4)
+            }
+            pickedPhotoItem = nil
+        }
+    }
+}
+
 // MARK: - New Pages for Profile
 
 private struct EditProfileView: View {
@@ -1449,3 +1775,115 @@ private struct MediaItemDetailView: View, Identifiable {
         .navigationBarTitleDisplayMode(.inline)
     }
 }
+// MARK: - Fallback Comment UI
+
+// A minimal comment row that tries to read common fields (username, text, timeAgo)
+// from the provided comment model using reflection, and otherwise falls back to a
+// string description. This keeps ProfileView self-contained if shared components
+// are not available in this target.
+private struct CommentRow: View {
+    let comment: Any
+
+    // Best-effort extracted fields
+    private var username: String? {
+        reflectString(key: "username")
+    }
+    private var text: String? {
+        reflectString(key: "text") ?? reflectString(key: "body") ?? reflectString(key: "content")
+    }
+    private var timeAgo: String? {
+        reflectString(key: "timeAgo")
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Circle()
+                .fill(Color.gray.opacity(0.25))
+                .frame(width: 28, height: 28)
+                .overlay(
+                    Text(String((username ?? "?").prefix(1)).uppercased())
+                        .font(.caption2).bold()
+                        .foregroundColor(.white)
+                )
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    if let username = username, !username.isEmpty {
+                        Text(username).font(.caption).bold()
+                    }
+                    if let time = timeAgo, !time.isEmpty {
+                        Text(time.uppercased())
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                    }
+                }
+                if let text = text, !text.isEmpty {
+                    Text(text)
+                        .font(.caption)
+                        .foregroundColor(.primary)
+                } else {
+                    // Fallback render
+                    Text(String(describing: comment))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(Color(.secondarySystemBackground).opacity(0.0))
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
+    // Reflection helper to read a String property by key name
+    private func reflectString(key: String) -> String? {
+        let mirror = Mirror(reflecting: comment)
+        for child in mirror.children {
+            if child.label == key {
+                if let value = child.value as? String { return value }
+            }
+        }
+        // Also check one level deeper in case the comment is a wrapper struct
+        for child in mirror.children {
+            let childMirror = Mirror(reflecting: child.value)
+            for nested in childMirror.children {
+                if nested.label == key, let value = nested.value as? String { return value }
+            }
+        }
+        return nil
+    }
+}
+
+// Simple input row with a text field and a Send button
+private struct CommentInputRow: View {
+    @Binding var text: String
+    var onSend: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            TextField("Add a comment…", text: $text, axis: .vertical)
+                .textInputAutocapitalization(.sentences)
+                .autocorrectionDisabled(false)
+                .font(.subheadline)
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color(.systemGray6)))
+
+            Button(action: {
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { return }
+                onSend()
+            }) {
+                Text("Send")
+                    .font(.subheadline).bold()
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Color(.systemGray5) : Color.accentColor.opacity(0.15)))
+            }
+            .buttonStyle(.plain)
+            .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        .padding(.horizontal, 8)
+    }
+}
+

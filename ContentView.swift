@@ -24,9 +24,9 @@ struct MainTabView: View {
         var icon: String {
             switch self {
             case .home: return "house"
-            case .groups: return "list.bullet"             // changed to list icon
-            case .events: return "calendar.badge.clock"
-            case .shop: return "cart"
+            case .groups: return "calendar"             // changed from "list.bullet" to calendar icon
+            case .events: return "trophy"               // changed from "calendar.badge.clock" to trophy icon
+            case .shop: return "storefront"                // changed from "cart" to market icon
             case .profile: return "person.crop.circle"
             }
         }
@@ -34,9 +34,9 @@ struct MainTabView: View {
         var filledIcon: String {
             switch self {
             case .home: return "house.fill"
-            case .groups: return "list.bullet"             // no filled variant; reuse same
-            case .events: return "calendar.badge.clock"    // no filled variant
-            case .shop: return "cart.fill"
+            case .groups: return "calendar"             // changed from "list.bullet" to calendar icon; no filled variant
+            case .events: return "trophy.fill"          // changed from "calendar.badge.clock" to trophy.fill
+            case .shop: return "storefront.fill"           // changed from "cart.fill" to market icon
             case .profile: return "person.crop.circle.fill"
             }
         }

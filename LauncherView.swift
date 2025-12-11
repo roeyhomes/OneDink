@@ -29,7 +29,7 @@ struct AllPagesLauncher: View {
         .init(title: "My Events", icon: "list.bullet", colorA: .blue, colorB: .indigo, category: .social, destination: AnyView(GroupsView())),
         .init(title: "Courts", icon: "map.fill", colorA: .teal, colorB: .green, category: .map, destination: AnyView(CourtsMapSearchView())),
         .init(title: "Pickle Partner", icon: "person.2.fill", colorA: .pink, colorB: .red, category: .play, destination: AnyView(PicklePartnerChooserView())),
-        .init(title: "Marketplace", icon: "cart.fill", colorA: .mint, colorB: .blue, category: .shop, destination: AnyView(DinkMarketplaceView())),
+        .init(title: "Marketplace", icon: "storefront.fill", colorA: .mint, colorB: .blue, category: .shop, destination: AnyView(DinkMarketplaceView())),
         .init(title: "Profile", icon: "person.crop.circle.fill", colorA: .purple, colorB: .blue, category: .social, destination: AnyView(ProfileView())),
         .init(title: "Saved Posts", icon: "bookmark.fill", colorA: .gray.opacity(0.7), colorB: .mint, category: .social, destination: AnyView(SavedPostsView())),
         .init(title: "Settings", icon: "gearshape.fill", colorA: .gray.opacity(0.6), colorB: .mint, category: .social, destination: AnyView(SettingsHome()))
@@ -82,10 +82,10 @@ struct AllPagesLauncher: View {
             .navigationTitle("Explore Pages")
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    Text("pickle")
+                    Text("OneDink")
                         .font(.system(size: 26, weight: .black, design: .rounded))
                         .foregroundColor(brandDarkGreen)
-                        .accessibilityLabel("Pickle")
+                        .accessibilityLabel("OneDink")
                 }
                 ToolbarItem(placement: .topBarLeading) {
                     Button {

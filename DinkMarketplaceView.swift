@@ -142,7 +142,7 @@ struct ItemCard: View {
                     Button {
                         item.saved.toggle()
                     } label: {
-                        Image(systemName: item.saved ? "bookmark.fill" : "bookmark")
+                        Image(systemName: "bookmark.fill")
                             .font(.system(size: 16, weight: .semibold))
                             .padding(8)
                             .background(.ultraThinMaterial, in: Circle())
@@ -602,6 +602,9 @@ private struct CreateListingSheet: View {
 // MARK: - Seller Profile (new)
 
 private struct SellerProfileView: View {
+    // Navigation path binding to push settings
+    @Binding var path: [DinkMarketplaceView.Route]
+
     // Placeholder seller metrics
     @State private var username: String = "alexjohnson"
     @State private var rating: Double = 4.9
@@ -688,6 +691,42 @@ private struct SellerProfileView: View {
         }
         .navigationTitle("Seller Profile")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    path.append(.marketSettings)
+                } label: {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 18, weight: .semibold))
+                }
+                .accessibilityLabel("Settings")
+            }
+        }
+    }
+}
+
+// MARK: - Market Settings (placeholder)
+
+private struct MarketSettingsView: View {
+    var body: some View {
+        List {
+            Section("Selling") {
+                Label("Payouts", systemImage: "creditcard")
+                Label("Shipping", systemImage: "shippingbox.fill")
+                Label("Return Policy", systemImage: "arrow.uturn.left.circle")
+            }
+            Section("Account") {
+                Label("Profile", systemImage: "person.crop.circle")
+                Label("Notifications", systemImage: "bell.badge")
+                Label("Privacy", systemImage: "lock.shield")
+            }
+            Section("Support") {
+                Label("Help Center", systemImage: "questionmark.circle")
+                Label("Report an Issue", systemImage: "exclamationmark.bubble")
+            }
+        }
+        .navigationTitle("Market Settings")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -720,12 +759,13 @@ struct DinkMarketplaceView: View {
     // Sell
     @State private var showCreate: Bool = false
 
-    // New: typed navigation for Saved and Liked lists and seller profile
+    // New: typed navigation for Saved and Liked lists and seller profile and settings
     enum Route: Hashable {
         case saved
         case liked
         case item(Item.ID)
         case sellerProfile
+        case marketSettings
     }
     @State private var path: [Route] = []
 
@@ -950,10 +990,10 @@ struct DinkMarketplaceView: View {
             }
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    Text("pickle")
+                    Text("OneDink")
                         .font(.system(size: 26, weight: .black, design: .rounded))
                         .foregroundColor(brandDarkGreen)
-                        .accessibilityLabel("Pickle")
+                        .accessibilityLabel("OneDink")
                 }
                 // Left/top: Add Listing button (moved here)
                 ToolbarItem(placement: .topBarLeading) {
@@ -969,10 +1009,17 @@ struct DinkMarketplaceView: View {
                     Button {
                         path.append(.sellerProfile)
                     } label: {
-                        Image(systemName: "storefront.fill")
-                            .font(.system(size: 18, weight: .semibold))
+                        // Replace storefront icon with a user profile initial in a circle
+                        ZStack {
+                            Circle()
+                                .fill(LinearGradient(colors: [.green, .teal], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                .frame(width: 28, height: 28)
+                            Text(String("alexjohnson".prefix(1)).uppercased())
+                                .font(.caption).bold()
+                                .foregroundColor(.white)
+                        }
                     }
-                    .accessibilityLabel("Seller Profile")
+                    .accessibilityLabel("Profile")
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
@@ -1020,7 +1067,9 @@ struct DinkMarketplaceView: View {
                         Text("Item not found")
                     }
                 case .sellerProfile:
-                    SellerProfileView()
+                    SellerProfileView(path: $path)
+                case .marketSettings:
+                    MarketSettingsView()
                 }
             }
             .sheet(isPresented: $showShare) {
@@ -1163,3 +1212,4 @@ private extension Array where Element == String {
         return !self.contains { set.contains($0) }
     }
 }
+

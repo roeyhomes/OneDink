@@ -19,10 +19,10 @@ struct LoginView: View {
 
                 VStack(spacing: 10) {
                     // Dark green "pickle" text above the logo
-                    Text("pickle")
+                    Text("OneDink")
                         .font(.system(size: 40, weight: .black, design: .rounded))
                         .foregroundColor(Color(.systemGreen).darker)
-                        .accessibilityLabel("Pickle")
+                        .accessibilityLabel("OneDink")
 
                     // Logo above "Login"
                     Image("Pickle")
@@ -122,3 +122,4 @@ private extension Color {
         return Color(red: Double(r), green: Double(g), blue: Double(b), opacity: Double(a))
     }
 }
+

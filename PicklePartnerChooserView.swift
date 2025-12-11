@@ -39,10 +39,10 @@ struct PicklePartnerChooserView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    Text("pickle")
+                    Text("OneDink")
                         .font(.system(size: 26, weight: .black, design: .rounded))
                         .foregroundColor(brandDarkGreen)
-                        .accessibilityLabel("Pickle")
+                        .accessibilityLabel("OneDink")
                 }
             }
         }
